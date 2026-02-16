@@ -55,3 +55,4 @@ Full-featured session exploration tool:
 - **Themes**: Digital Sovereignty, Generative AI, Ethics, Healthcare, and Infrastructure.
 
 ---
+*Built with excellence by the India AI Summit Dev Team.*

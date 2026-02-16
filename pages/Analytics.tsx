@@ -2,11 +2,11 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
-  PieChart, Pie, Cell, Legend, Treemap, ScatterChart, Scatter, ZAxis
+  PieChart, Pie, Cell, Legend
 } from 'recharts';
 import { MOCK_SESSIONS, DATE_LABELS, RECOMMENDED_PATHS } from '../constants';
 import { exportSessionsToExcel } from '../utils';
-import { Page, Session, Speaker, LearningPath } from '../types';
+import { Page, Session } from '../types';
 
 interface AnalyticsProps {
   onFilterChange: (s: string) => void;
@@ -16,7 +16,7 @@ interface AnalyticsProps {
 
 enum AnalyticsTab { OVERVIEW, NETWORK, PATHS, GEOGRAPHIC, AGENDA }
 
-const Analytics: React.FC<AnalyticsProps> = ({ onFilterChange, setPage, globalFilter }) => {
+const Analytics: React.FC<AnalyticsProps> = ({ onFilterChange, setPage }) => {
   const [activeTab, setActiveTab] = useState(AnalyticsTab.OVERVIEW);
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [agendaConflict, setAgendaConflict] = useState<string | null>(null);
@@ -25,10 +25,6 @@ const Analytics: React.FC<AnalyticsProps> = ({ onFilterChange, setPage, globalFi
     const saved = localStorage.getItem('indiaai_saved_sessions');
     if (saved) setSavedIds(JSON.parse(saved));
   }, []);
-
-  const TYPE_COLORS: Record<string, string> = {
-    'Keynote': '#3b82f6', 'Workshop': '#8b5cf6', 'Panel': '#10b981', 'Fireside Chat': '#f59e0b', 'Product Launch': '#ec4899'
-  };
 
   const SECTOR_COLORS: Record<string, string> = {
     'Government': '#10b981', 'Academia': '#3b82f6', 'Industry': '#8b5cf6', 'Startup': '#ec4899', 'NGO': '#f59e0b'
@@ -57,7 +53,8 @@ const Analytics: React.FC<AnalyticsProps> = ({ onFilterChange, setPage, globalFi
       y: 100 + Math.sin(i * 0.5) * 200 + Math.random() * 50
     }));
 
-    return { nodes: nodes.slice(0, 40), links: connections.slice(0, 100) };
+    // Filter to top 30 for visual clarity in the limited SVG space
+    return { nodes: nodes.slice(0, 30), links: connections.slice(0, 80) };
   }, [MOCK_SESSIONS]);
 
   // --- Map Logic ---
@@ -70,19 +67,9 @@ const Analytics: React.FC<AnalyticsProps> = ({ onFilterChange, setPage, globalFi
     return Object.entries(counts).map(([name, value]) => ({ name, value }));
   }, [MOCK_SESSIONS]);
 
-  // --- Agenda Logic ---
-  const checkConflicts = (newId: string) => {
-    const session = MOCK_SESSIONS.find(s => s.id === newId);
-    if (!session) return;
-    const existing = savedIds.map(id => MOCK_SESSIONS.find(s => s.id === id)).filter(Boolean);
-    const conflict = existing.find(e => e!.date === session.date && e!.startTime === session.startTime);
-    if (conflict) setAgendaConflict(`Overlap with: ${conflict.title}`);
-    else {
-      setAgendaConflict(null);
-      const updated = [...savedIds, newId];
-      setSavedIds(updated);
-      localStorage.setItem('indiaai_saved_sessions', JSON.stringify(updated));
-    }
+  const exportPersonalAgenda = () => {
+    const filtered = MOCK_SESSIONS.filter(s => savedIds.includes(s.id));
+    exportSessionsToExcel(filtered, "Personal_Agenda");
   };
 
   return (
@@ -114,7 +101,6 @@ const Analytics: React.FC<AnalyticsProps> = ({ onFilterChange, setPage, globalFi
             <StatCard label="AI Clusters" value="14" trend="TOPICS" />
             <StatCard label="Collaborators" value="18" trend="ORGS" />
           </div>
-          {/* Reuse heatmap from previous version (simplified for brevity) */}
           <div className="bg-[#0b1120] border border-slate-800 rounded-[32px] p-8">
             <h4 className="text-xl font-bold mb-6">Summit Density Analysis</h4>
             <div className="h-[400px]">
@@ -137,7 +123,7 @@ const Analytics: React.FC<AnalyticsProps> = ({ onFilterChange, setPage, globalFi
           <div className="flex justify-between items-end">
             <div>
               <h4 className="text-2xl font-bold text-white">Speaker Ecosystem</h4>
-              <p className="text-slate-500 text-sm">Visualizing cross-sector collaborations and key connectors</p>
+              <p className="text-slate-500 text-sm">Visualizing cross-sector collaborations. Hover nodes to identify connectors.</p>
             </div>
             <div className="flex gap-4">
               {Object.entries(SECTOR_COLORS).map(([s, c]) => (
@@ -151,16 +137,56 @@ const Analytics: React.FC<AnalyticsProps> = ({ onFilterChange, setPage, globalFi
           
           <div className="h-[600px] border border-slate-800 rounded-2xl relative bg-slate-950/50 overflow-hidden">
             <svg viewBox="0 0 500 400" className="w-full h-full">
+              {/* Layer 1: Links (Background) */}
               {networkData.links.map((link, i) => {
                 const s = networkData.nodes.find(n => n.id === link.source);
                 const t = networkData.nodes.find(n => n.id === link.target);
                 if (!s || !t) return null;
-                return <line key={i} x1={s.x} y1={s.y} x2={t.x} y2={t.y} stroke="#1e293b" strokeWidth="0.5" />;
+                return <line key={i} x1={s.x} y1={s.y} x2={t.x} y2={t.y} stroke="#1e293b" strokeWidth="0.8" opacity="0.4" />;
               })}
+
+              {/* Layer 2: Nodes */}
               {networkData.nodes.map(node => (
-                <g key={node.id} className="cursor-help group">
-                  <circle cx={node.x} cy={node.y} r={4 + node.count * 1.5} fill={SECTOR_COLORS[node.sector] || '#3b82f6'} className="transition-all hover:ring-4 hover:ring-white/20" />
-                  <text x={node.x} y={node.y + 15} textAnchor="middle" fill="#64748b" fontSize="6" fontWeight="bold" className="opacity-0 group-hover:opacity-100">{node.id}</text>
+                <circle 
+                  key={`node-${node.id}`}
+                  cx={node.x} 
+                  cy={node.y} 
+                  r={4 + node.count * 1.5} 
+                  fill={SECTOR_COLORS[node.sector] || '#3b82f6'} 
+                  className="transition-all duration-300 hover:ring-4 hover:ring-white/40 cursor-pointer"
+                />
+              ))}
+
+              {/* Layer 3: Labels (Foreground - Always on top) */}
+              {networkData.nodes.map(node => (
+                <g key={`label-${node.id}`} className="pointer-events-none">
+                  {/* Backdrop for text to ensure visibility against overlapping lines */}
+                  <text 
+                    x={node.x} 
+                    y={node.y - (node.count * 1.5 + 8)} 
+                    textAnchor="middle" 
+                    fill="#000000" 
+                    fontSize="9" 
+                    fontWeight="black" 
+                    stroke="#000000"
+                    strokeWidth="3"
+                    strokeLinejoin="round"
+                    className="opacity-0 group-hover:opacity-40 transition-opacity"
+                  >
+                    {node.id}
+                  </text>
+                  <text 
+                    x={node.x} 
+                    y={node.y - (node.count * 1.5 + 8)} 
+                    textAnchor="middle" 
+                    fill="#ffffff" 
+                    fontSize="9" 
+                    fontWeight="black" 
+                    className="opacity-100 transition-all drop-shadow-[0_2px_2px_rgba(0,0,0,0.8)]"
+                    style={{ paintOrder: 'stroke fill' }}
+                  >
+                    {node.id}
+                  </text>
                 </g>
               ))}
             </svg>
@@ -250,7 +276,7 @@ const Analytics: React.FC<AnalyticsProps> = ({ onFilterChange, setPage, globalFi
               <h4 className="text-2xl font-bold text-white">Agenda Builder</h4>
               <p className="text-slate-500 text-sm">Design your personal summit roadmap with conflict detection</p>
             </div>
-            <button onClick={() => exportSessionsToExcel(savedIds.map(id => MOCK_SESSIONS.find(s => s.id === id)).filter(Boolean) as Session[], "Personal_Agenda")} className="px-6 py-3 bg-blue-600 rounded-2xl text-sm font-bold shadow-lg shadow-blue-900/40">Export .ICS Calendar</button>
+            <button onClick={exportPersonalAgenda} className="px-6 py-3 bg-blue-600 rounded-2xl text-sm font-bold shadow-lg shadow-blue-900/40">Export .ICS Calendar</button>
           </div>
 
           {agendaConflict && (
